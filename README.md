@@ -1,0 +1,152 @@
+# Marvin
+
+Marvin is a local-first, voice-first assistant MVP. The root Docker Compose setup runs the full local stack: web UI, FastAPI backend, STT, Piper TTS, and Ollama.
+
+## Prerequisites
+
+- Docker Desktop or Docker Engine with Docker Compose v2.
+- At least 8 GB RAM available to Docker. More helps with Whisper and Ollama.
+- Internet access on first run to download container images and local model files.
+- No cloud secrets are required for the MVP.
+
+## First Run
+
+Copy the example environment if you want to customize ports or models:
+
+```sh
+cp .env.example .env
+```
+
+Start the full stack:
+
+```sh
+docker compose up --build
+```
+
+The first run can take a while because Docker pulls base images and the local model services download model files into named volumes.
+
+After Ollama is running, pull the configured LLM model once:
+
+```sh
+docker compose exec ollama ollama pull qwen2.5:3b
+```
+
+If you changed `OLLAMA_MODEL` in `.env`, pull that model instead.
+
+## Integration Checks
+
+Before merging the combined frontend, backend, and DevOps workstreams, run through `docs/integration-checklist.md`.
+
+Static contract checks:
+
+- Keep `docs/interfaces.md` and `docs/openapi.yaml` aligned.
+- Keep Docker service names aligned with backend environment defaults: `web`, `api`, `stt`, `tts`, and `ollama`.
+
+Component smoke checks:
+
+```sh
+cd api
+pytest
+```
+
+```sh
+cd web
+npm install
+npm run dev
+```
+
+Compose smoke check:
+
+```sh
+docker compose up --build
+```
+
+Required compose behavior:
+
+- The host browser can open the web app.
+- The web app can call the backend through `VITE_API_BASE_URL`.
+- The backend container can resolve `stt`, `tts`, and `ollama`.
+- SQLite data survives container restarts.
+- Generated TTS audio remains available long enough for the browser to play it.
+
+End-to-end scenarios to verify in the browser:
+
+- Text fallback: type `spiel swr3` and expect transcript, reply, SWR3 radio action, and Piper audio when TTS is available.
+- Voice timer: say `stell einen timer auf 10 minuten` and expect transcript, timer countdown, and spoken confirmation.
+- Shopping list: add `milch und eier`, then ask what is on the list and expect Marvin to show and speak it.
+
+## Service URLs
+
+- Web app: http://localhost:5173
+- Backend API: http://localhost:8000
+- Backend health: http://localhost:8000/health
+- Backend dependency status: http://localhost:8000/api/status
+- STT debug endpoint: http://localhost:8001/health
+- TTS debug endpoint: http://localhost:8002/health
+- Ollama API: http://localhost:11434
+
+The host browser calls the backend through `VITE_API_BASE_URL=http://localhost:8000`. Inside Docker, the backend calls dependencies by service name:
+
+- `http://stt:8000`
+- `http://tts:8000`
+- `http://ollama:11434`
+
+The public web-to-backend API contract is documented for humans in `docs/interfaces.md` and for tooling in `docs/openapi.yaml`.
+
+## Logs
+
+Follow all services:
+
+```sh
+docker compose logs -f
+```
+
+Follow one service:
+
+```sh
+docker compose logs -f api
+docker compose logs -f web
+docker compose logs -f stt
+docker compose logs -f tts
+docker compose logs -f ollama
+```
+
+## Local Data
+
+Compose persists data in named volumes:
+
+- `marvin-sqlite`: SQLite database files under `/data`.
+- `marvin-audio`: generated TTS audio under `/audio`.
+- `stt-cache`: faster-whisper model cache.
+- `piper-voices`: Piper voice model files.
+- `ollama-models`: Ollama models.
+
+Reset only Marvin application data and generated audio:
+
+```sh
+docker compose down
+docker volume rm marvin_marvin-sqlite marvin_marvin-audio
+```
+
+Reset all local model caches too:
+
+```sh
+docker compose down -v
+```
+
+## Model and Download Expectations
+
+- STT uses `WHISPER_MODEL=small` with faster-whisper on CPU by default. The first transcription may download the model and can be slow.
+- TTS uses Piper voice `de_DE-thorsten-low` by default. The TTS container downloads the `.onnx` model and config into the `piper-voices` volume on first startup.
+- Ollama starts empty. Pull `qwen2.5:3b` with `docker compose exec ollama ollama pull qwen2.5:3b` before using free-question LLM fallback.
+
+## Component Assumptions
+
+The root compose file expects these component entrypoints:
+
+- `web/` is a Vite app with `package.json` and a `dev` script that can run on host `0.0.0.0:5173`.
+- `api/` is a Python/FastAPI app exposing `app.main:app` on port `8000`.
+- The backend reads `STT_BASE_URL`, `TTS_BASE_URL`, `OLLAMA_BASE_URL`, `MARVIN_DB_PATH` or `DATABASE_URL`, and `AUDIO_OUTPUT_DIR`.
+- The backend serves generated audio from `/api/audio/{file_name}` using files written under `AUDIO_OUTPUT_DIR`.
+
+Those assumptions keep root orchestration stable while the web and API component owners fill in their implementation directories.

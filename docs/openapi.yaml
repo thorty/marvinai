@@ -1,0 +1,551 @@
+openapi: 3.1.0
+info:
+  title: Marvin API
+  version: 0.1.0
+  description: Public API contract between the Marvin web frontend and FastAPI backend.
+servers:
+  - url: http://localhost:8000
+paths:
+  /health:
+    get:
+      summary: Backend health
+      responses:
+        "200":
+          description: Backend is reachable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+  /api/status:
+    get:
+      summary: Dependency status
+      responses:
+        "200":
+          description: Dependency status for diagnostics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusResponse"
+  /api/text:
+    post:
+      summary: Process a typed command
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TextCommandRequest"
+      responses:
+        "200":
+          description: Assistant response.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssistantResponse"
+  /api/voice:
+    post:
+      summary: Process a voice command
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - audio
+              properties:
+                audio:
+                  type: string
+                  format: binary
+                session_id:
+                  type: string
+                  default: local
+                language:
+                  type: string
+                  default: de
+      responses:
+        "200":
+          description: Assistant response.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssistantResponse"
+  /api/radio-presets:
+    get:
+      summary: List radio presets
+      responses:
+        "200":
+          description: Radio presets.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RadioPreset"
+  /api/timers:
+    get:
+      summary: List timers
+      responses:
+        "200":
+          description: Timers.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Timer"
+    post:
+      summary: Create a timer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTimerRequest"
+      responses:
+        "200":
+          description: Created timer.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Timer"
+  /api/timers/{timer_id}:
+    patch:
+      summary: Update a timer
+      parameters:
+        - name: timer_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTimerRequest"
+      responses:
+        "200":
+          description: Updated timer.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Timer"
+  /api/shopping-list:
+    get:
+      summary: List shopping list items
+      responses:
+        "200":
+          description: Shopping list.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ShoppingListItem"
+  /api/shopping-list/items:
+    post:
+      summary: Create shopping list item
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateShoppingListItemRequest"
+      responses:
+        "200":
+          description: Created item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShoppingListItem"
+  /api/shopping-list/items/{item_id}:
+    patch:
+      summary: Update shopping list item
+      parameters:
+        - name: item_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateShoppingListItemRequest"
+      responses:
+        "200":
+          description: Updated item.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShoppingListItem"
+  /api/settings:
+    get:
+      summary: Get settings
+      responses:
+        "200":
+          description: Settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+    patch:
+      summary: Update settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSettingsRequest"
+      responses:
+        "200":
+          description: Updated settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+components:
+  schemas:
+    HealthResponse:
+      type: object
+      required:
+        - status
+        - service
+      properties:
+        status:
+          type: string
+          const: ok
+        service:
+          type: string
+          const: marvin-api
+    StatusValue:
+      type: string
+      enum:
+        - ok
+        - degraded
+        - unavailable
+    StatusResponse:
+      type: object
+      required:
+        - api
+        - stt
+        - tts
+        - llm
+      properties:
+        api:
+          $ref: "#/components/schemas/StatusValue"
+        stt:
+          $ref: "#/components/schemas/StatusValue"
+        tts:
+          $ref: "#/components/schemas/StatusValue"
+        llm:
+          $ref: "#/components/schemas/StatusValue"
+    TextCommandRequest:
+      type: object
+      required:
+        - text
+      properties:
+        text:
+          type: string
+          minLength: 1
+        session_id:
+          type: string
+          default: local
+    AssistantIntent:
+      type: string
+      enum:
+        - play_radio
+        - stop_radio
+        - set_timer
+        - list_timers
+        - shopping_list_add
+        - shopping_list_read
+        - shopping_list_done
+        - start_my_day
+        - free_question
+        - unknown
+    AssistantResponse:
+      type: object
+      required:
+        - session_id
+        - transcript
+        - intent
+        - reply_text
+        - actions
+      properties:
+        session_id:
+          type: string
+        transcript:
+          type: string
+        intent:
+          $ref: "#/components/schemas/AssistantIntent"
+        reply_text:
+          type: string
+        reply_audio_url:
+          type:
+            - string
+            - "null"
+        actions:
+          type: array
+          items:
+            $ref: "#/components/schemas/FrontendAction"
+        error:
+          oneOf:
+            - $ref: "#/components/schemas/AssistantError"
+            - type: "null"
+    AssistantError:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+    FrontendAction:
+      oneOf:
+        - $ref: "#/components/schemas/PlayAudioStreamAction"
+        - $ref: "#/components/schemas/StopAudioStreamAction"
+        - $ref: "#/components/schemas/SetTimerAction"
+        - $ref: "#/components/schemas/ShowShoppingListAction"
+        - $ref: "#/components/schemas/ShowMessageAction"
+    PlayAudioStreamAction:
+      type: object
+      required:
+        - type
+        - label
+        - url
+      properties:
+        type:
+          type: string
+          const: play_audio_stream
+        label:
+          type: string
+        url:
+          type: string
+    StopAudioStreamAction:
+      type: object
+      required:
+        - type
+      properties:
+        type:
+          type: string
+          const: stop_audio_stream
+    SetTimerAction:
+      type: object
+      required:
+        - type
+        - timer_id
+        - duration_seconds
+        - ends_at
+      properties:
+        type:
+          type: string
+          const: set_timer
+        timer_id:
+          type: string
+        duration_seconds:
+          type: integer
+          minimum: 1
+        ends_at:
+          type: string
+          format: date-time
+    ShowShoppingListAction:
+      type: object
+      required:
+        - type
+      properties:
+        type:
+          type: string
+          const: show_shopping_list
+    ShowMessageAction:
+      type: object
+      required:
+        - type
+        - level
+        - message
+      properties:
+        type:
+          type: string
+          const: show_message
+        level:
+          type: string
+          enum:
+            - info
+            - warning
+            - error
+        message:
+          type: string
+    Timer:
+      type: object
+      required:
+        - id
+        - label
+        - duration_seconds
+        - start_time
+        - end_time
+        - status
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        duration_seconds:
+          type: integer
+        start_time:
+          type: string
+          format: date-time
+        end_time:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum:
+            - running
+            - finished
+            - cancelled
+    CreateTimerRequest:
+      type: object
+      required:
+        - duration_seconds
+      properties:
+        duration_seconds:
+          type: integer
+          minimum: 1
+        label:
+          type: string
+    UpdateTimerRequest:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+            - running
+            - finished
+            - cancelled
+    ShoppingListItem:
+      type: object
+      required:
+        - id
+        - text
+        - done
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+        text:
+          type: string
+        quantity:
+          type:
+            - number
+            - "null"
+        unit:
+          type:
+            - string
+            - "null"
+        done:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    CreateShoppingListItemRequest:
+      type: object
+      required:
+        - text
+      properties:
+        text:
+          type: string
+          minLength: 1
+        quantity:
+          type:
+            - number
+            - "null"
+        unit:
+          type:
+            - string
+            - "null"
+    UpdateShoppingListItemRequest:
+      type: object
+      properties:
+        text:
+          type: string
+        quantity:
+          type:
+            - number
+            - "null"
+        unit:
+          type:
+            - string
+            - "null"
+        done:
+          type: boolean
+    RadioPreset:
+      type: object
+      required:
+        - id
+        - name
+        - aliases
+        - stream_url
+        - is_default
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        aliases:
+          type: array
+          items:
+            type: string
+        stream_url:
+          type: string
+        is_default:
+          type: boolean
+    Settings:
+      type: object
+      required:
+        - default_radio_preset_id
+        - tts_voice
+        - llm_model
+        - language
+      properties:
+        default_radio_preset_id:
+          type: string
+        tts_voice:
+          type: string
+        llm_model:
+          type: string
+        language:
+          type: string
+    UpdateSettingsRequest:
+      type: object
+      properties:
+        default_radio_preset_id:
+          type: string
+        tts_voice:
+          type: string
+        llm_model:
+          type: string
+        language:
+          type: string

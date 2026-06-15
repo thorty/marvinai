@@ -1,0 +1,146 @@
+from __future__ import annotations
+
+from pathlib import Path
+from collections.abc import Iterator
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.main import create_app
+
+
+class FakeTTS:
+    async def speak(self, text: str, voice: str) -> str:
+        return "/api/audio/fake.wav"
+
+
+class FailingTTS:
+    async def speak(self, text: str, voice: str) -> str:
+        raise RuntimeError("tts down")
+
+
+class FakeLLM:
+    async def chat(self, prompt: str, model: str, language: str = "de") -> str:
+        return "Das ist eine kurze lokale Antwort."
+
+
+@pytest.fixture
+def client(tmp_path: Path) -> Iterator[TestClient]:
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'marvin.db'}",
+        audio_output_dir=str(tmp_path / "audio"),
+        service_timeout_seconds=0.01,
+    )
+    app = create_app(settings)
+    with TestClient(app) as client:
+        client.app.state.assistant.tts = FakeTTS()
+        client.app.state.assistant.llm = FakeLLM()
+        yield client
+
+
+def test_health(client: TestClient) -> None:
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "service": "marvin-api"}
+
+
+def test_text_spiel_swr3_returns_play_radio(client: TestClient) -> None:
+    response = client.post("/api/text", json={"text": "spiel swr3", "session_id": "local"})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["intent"] == "play_radio"
+    assert payload["reply_audio_url"] == "/api/audio/fake.wav"
+    assert payload["actions"][0]["type"] == "play_audio_stream"
+    assert payload["actions"][0]["label"] == "SWR3"
+
+
+def test_text_sets_timer_and_calls_tts(client: TestClient) -> None:
+    response = client.post("/api/text", json={"text": "stell einen timer auf 10 minuten", "session_id": "local"})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["intent"] == "set_timer"
+    assert payload["reply_audio_url"] == "/api/audio/fake.wav"
+    assert payload["actions"][0]["type"] == "set_timer"
+    assert payload["actions"][0]["duration_seconds"] == 600
+
+    timers = client.get("/api/timers").json()["items"]
+    assert len(timers) == 1
+    assert timers[0]["status"] == "running"
+
+
+def test_timer_intent_tolerates_stt_confusions(client: TestClient) -> None:
+    response = client.post("/api/text", json={"text": "Startet Heimat für fünf Minuten.", "session_id": "local"})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["intent"] == "set_timer"
+    assert payload["actions"][0]["duration_seconds"] == 300
+
+
+def test_timer_intent_works_without_timer_keyword(client: TestClient) -> None:
+    response = client.post("/api/text", json={"text": "starte für 5 minuten", "session_id": "local"})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["intent"] == "set_timer"
+    assert payload["actions"][0]["duration_seconds"] == 300
+
+
+def test_shopping_list_intents(client: TestClient) -> None:
+    add = client.post("/api/text", json={"text": "fuege milch und eier zur einkaufsliste hinzu"})
+    assert add.status_code == 200
+    assert add.json()["intent"] == "shopping_list_add"
+
+    items = client.get("/api/shopping-list").json()["items"]
+    assert [item["text"] for item in items] == ["milch", "eier"]
+
+    done = client.post("/api/text", json={"text": "markiere milch als erledigt auf der einkaufsliste"})
+    assert done.status_code == 200
+    assert done.json()["intent"] == "shopping_list_done"
+    items = client.get("/api/shopping-list").json()["items"]
+    assert any(item["text"] == "milch" and item["done"] for item in items)
+
+
+def test_shopping_list_intent_tolerates_stt_target_confusion(client: TestClient) -> None:
+    response = client.post("/api/text", json={"text": "Schreibe Klopapier auf die Eingangshütte."})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["intent"] == "shopping_list_add"
+
+    items = client.get("/api/shopping-list").json()["items"]
+    assert [item["text"] for item in items] == ["klopapier"]
+
+
+def test_radio_and_settings_endpoints(client: TestClient) -> None:
+    presets = client.get("/api/radio-presets").json()["items"]
+    assert presets[0]["id"] == "swr3"
+
+    text = client.post("/api/text", json={"text": "Spiel Deutschlandfunk Nova"})
+    assert text.status_code == 200
+    payload = text.json()
+    assert payload["intent"] == "play_radio"
+    assert payload["actions"][0]["label"] == "Deutschlandfunk Nova"
+
+    settings = client.patch("/api/settings", json={"language": "de"}).json()
+    assert settings["language"] == "de"
+
+
+def test_text_degrades_when_piper_unavailable(client: TestClient) -> None:
+    client.app.state.assistant.tts = FailingTTS()
+    response = client.post("/api/text", json={"text": "spiel swr3"})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["intent"] == "play_radio"
+    assert payload["reply_text"]
+    assert payload["reply_audio_url"] is None
+    assert payload["error"] == {
+        "code": "tts_unavailable",
+        "message": "Piper TTS is unavailable; returning text-only response.",
+    }
+def test_text_stops_timer(client: TestClient) -> None:
+    client.post("/api/text", json={"text": "stell einen timer auf 5 minuten"})
+    response = client.post("/api/text", json={"text": "stoppe timer"})
+    assert response.status_code == 200
+    assert response.json()["intent"] == "stop_timer"
+
+    timers = client.get("/api/timers").json()["items"]
+    assert timers[0]["status"] == "cancelled"
