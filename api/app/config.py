@@ -15,6 +15,7 @@ class Settings:
     default_language: str = "de"
     default_tts_voice: str = "de_DE-thorsten-low"
     audio_output_dir: str = "./audio"
+    functiongemma_router_model_path: str = "../training/functiongemma/marvin-router-functiongemma-lora"
     cors_origins: tuple[str, ...] = ("http://localhost:5173", "http://localhost:3000")
     service_timeout_seconds: float = 30.0
 
@@ -33,6 +34,10 @@ class Settings:
             default_language=os.getenv("DEFAULT_LANGUAGE", os.getenv("MARVIN_LANGUAGE", cls.default_language)),
             default_tts_voice=os.getenv("DEFAULT_TTS_VOICE", os.getenv("TTS_VOICE", cls.default_tts_voice)),
             audio_output_dir=os.getenv("AUDIO_OUTPUT_DIR", cls.audio_output_dir),
+            functiongemma_router_model_path=os.getenv(
+                "FUNCTIONGEMMA_ROUTER_MODEL_PATH",
+                cls.functiongemma_router_model_path,
+            ),
             cors_origins=tuple(origin.strip() for origin in origins.split(",") if origin.strip()),
             service_timeout_seconds=float(os.getenv("SERVICE_TIMEOUT_SECONDS", cls.service_timeout_seconds)),
         )

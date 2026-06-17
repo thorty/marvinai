@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
+from app.intent import IntentMatch
 from app.main import create_app
 
 
@@ -25,6 +26,19 @@ class FakeLLM:
         return "Das ist eine kurze lokale Antwort."
 
 
+class StaticModelRouter:
+    def __init__(self, match: IntentMatch | None):
+        self.match = match
+
+    def route(self, text: str) -> IntentMatch | None:
+        return self.match
+
+
+class FailingModelRouter:
+    def route(self, text: str) -> IntentMatch | None:
+        raise RuntimeError("router down")
+
+
 @pytest.fixture
 def client(tmp_path: Path) -> Iterator[TestClient]:
     settings = Settings(
@@ -36,6 +50,7 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
     with TestClient(app) as client:
         client.app.state.assistant.tts = FakeTTS()
         client.app.state.assistant.llm = FakeLLM()
+        client.app.state.assistant.model_router = None
         yield client
 
 
@@ -75,6 +90,13 @@ def test_timer_intent_tolerates_stt_confusions(client: TestClient) -> None:
     payload = response.json()
     assert payload["intent"] == "set_timer"
     assert payload["actions"][0]["duration_seconds"] == 300
+
+
+def test_stop_timer_intent_tolerates_stt_confusions(client: TestClient) -> None:
+    client.post("/api/text", json={"text": "stell einen timer auf 5 minuten"})
+    response = client.post("/api/text", json={"text": "Stoppe den Dimer."})
+    assert response.status_code == 200
+    assert response.json()["intent"] == "stop_timer"
 
 
 def test_timer_intent_works_without_timer_keyword(client: TestClient) -> None:
@@ -136,6 +158,8 @@ def test_text_degrades_when_piper_unavailable(client: TestClient) -> None:
         "code": "tts_unavailable",
         "message": "Piper TTS is unavailable; returning text-only response.",
     }
+
+
 def test_text_stops_timer(client: TestClient) -> None:
     client.post("/api/text", json={"text": "stell einen timer auf 5 minuten"})
     response = client.post("/api/text", json={"text": "stoppe timer"})
@@ -144,3 +168,51 @@ def test_text_stops_timer(client: TestClient) -> None:
 
     timers = client.get("/api/timers").json()["items"]
     assert timers[0]["status"] == "cancelled"
+
+
+def test_model_router_shopping_add_wins_over_rules(client: TestClient) -> None:
+    client.app.state.assistant.model_router = StaticModelRouter(
+        IntentMatch("shopping_list_add", shopping_items=["tee", "klopapier"])
+    )
+
+    response = client.post("/api/text", json={"text": "Notiere tee und klopapier für den Einkauf."})
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["intent"] == "shopping_list_add"
+    items = client.get("/api/shopping-list").json()["items"]
+    assert [item["text"] for item in items] == ["tee", "klopapier"]
+
+
+def test_model_forward_to_llm_allows_rule_rescue(client: TestClient) -> None:
+    client.app.state.assistant.model_router = StaticModelRouter(IntentMatch("free_question"))
+
+    response = client.post("/api/text", json={"text": "fuege milch und eier zur einkaufsliste hinzu"})
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["intent"] == "shopping_list_add"
+    items = client.get("/api/shopping-list").json()["items"]
+    assert [item["text"] for item in items] == ["milch", "eier"]
+
+
+def test_model_router_failure_falls_back_to_rules(client: TestClient) -> None:
+    client.app.state.assistant.model_router = FailingModelRouter()
+
+    response = client.post("/api/text", json={"text": "stell einen timer auf 10 minuten"})
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["intent"] == "set_timer"
+    assert payload["actions"][0]["duration_seconds"] == 600
+
+
+def test_model_radio_station_uses_preset_id_before_text_search(client: TestClient) -> None:
+    client.app.state.assistant.model_router = StaticModelRouter(IntentMatch("play_radio", radio_station="dlfnova"))
+
+    response = client.post("/api/text", json={"text": "spiel swr3"})
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["intent"] == "play_radio"
+    assert payload["actions"][0]["label"] == "Deutschlandfunk Nova"

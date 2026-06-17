@@ -9,7 +9,7 @@ COPY pyproject.toml uv.lock* requirements*.txt ./
 RUN if [ -f requirements.txt ]; then \
       pip install --no-cache-dir -r requirements.txt; \
     elif [ -f pyproject.toml ]; then \
-      pip install --no-cache-dir .; \
+      pip install --no-cache-dir ".[router]"; \
     else \
       pip install --no-cache-dir fastapi "uvicorn[standard]" pydantic; \
     fi

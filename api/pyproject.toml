@@ -12,6 +12,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+router = [
+    "peft>=0.13.0",
+    "safetensors>=0.4.5",
+    "torch>=2.4.0",
+    "transformers>=4.45.0,<5",
+]
 test = [
     "pytest>=8.2.0",
 ]
@@ -19,4 +25,3 @@ test = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-

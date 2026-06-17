@@ -10,6 +10,7 @@ class IntentMatch:
     duration_seconds: int | None = None
     shopping_items: list[str] = field(default_factory=list)
     shopping_done_text: str | None = None
+    radio_station: str | None = None
 
 
 NUMBER_WORDS = {
@@ -96,7 +97,7 @@ def parse_duration_seconds(text: str) -> int | None:
 
 def is_timer_phrase(text: str) -> bool:
     # Common German STT confusion: "Timer" can become "Heimat" in short commands.
-    return any(word in text for word in ["timer", "heimat", "wecker", "countdown"])
+    return any(word in text for word in ["timer", "dimer", "heimat", "wecker", "countdown"])
 
 
 def looks_like_timer_command(text: str) -> bool:

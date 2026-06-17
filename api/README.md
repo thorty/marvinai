@@ -26,6 +26,7 @@ pip install -e ".[test]"
 | `TTS_BASE_URL` | `http://tts:8000` | Piper service base URL. |
 | `OLLAMA_BASE_URL` | `http://ollama:11434` | Ollama service base URL. |
 | `OLLAMA_MODEL` | `qwen2.5:3b` | Default model for free questions and optional motivation. |
+| `FUNCTIONGEMMA_ROUTER_MODEL_PATH` | `../training/functiongemma/marvin-router-functiongemma-lora` | Local PEFT LoRA adapter path for the primary FunctionGemma intent router. |
 | `DEFAULT_LANGUAGE` | `de` | Default STT and assistant language. |
 | `DEFAULT_TTS_VOICE` | `de_DE-thorsten-low` | Default Piper voice. |
 | `AUDIO_OUTPUT_DIR` | `./audio` | Directory for generated TTS files exposed through `/api/audio/{file_name}`. |
@@ -50,7 +51,7 @@ All assistant responses use the shared `AssistantResponse` envelope with `reply_
 
 ## Intent Behavior
 
-The MVP intent router is deterministic first:
+The intent router uses the local FunctionGemma LoRA adapter first when available. If that model returns `forward_to_llm`, cannot be loaded, or emits an invalid function call, Marvin falls back to the deterministic router before deciding whether to answer with Ollama.
 
 - `play_radio`: phrases like "spiel SWR3" or "spiele Deutschlandfunk Nova"; returns `play_audio_stream`.
 - `stop_radio`: phrases like "stoppe das Radio"; returns `stop_audio_stream`.
@@ -64,6 +65,7 @@ The MVP intent router is deterministic first:
 - `unknown`: empty or very unclear commands; returns a useful message.
 
 If STT, Piper, or Ollama are unavailable, the API returns a text response and an `error` field instead of crashing. Piper failures set `reply_audio_url` to `null`.
+If the FunctionGemma router is unavailable, the deterministic router handles requests as before.
 
 ## Tests
 

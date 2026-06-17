@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import asyncio
+import logging
 import random
+from typing import Protocol
 
 from .clients import OllamaClient, TTSClient
-from .intent import route_intent
+from .intent import IntentMatch, route_intent
 from .repository import Repository
 from .schemas import Action, AssistantError, AssistantResponse
 
@@ -14,12 +17,19 @@ MOTIVATION_FALLBACKS = [
     "Ein ruhiger Start ist auch ein starker Start.",
 ]
 
+logger = logging.getLogger("uvicorn.error")
+
+
+class IntentRouter(Protocol):
+    def route(self, text: str) -> IntentMatch | None: ...
+
 
 class AssistantService:
-    def __init__(self, repo: Repository, tts: TTSClient, llm: OllamaClient):
+    def __init__(self, repo: Repository, tts: TTSClient, llm: OllamaClient, model_router: IntentRouter | None = None):
         self.repo = repo
         self.tts = tts
         self.llm = llm
+        self.model_router = model_router
 
     async def handle_text(self, text: str, session_id: str = "local") -> AssistantResponse:
         transcript = text.strip()
@@ -34,8 +44,20 @@ class AssistantService:
                 error=AssistantError(code="validation_error", message="Text must not be empty."),
             )
 
-        match = route_intent(transcript)
+        rule_match = route_intent(transcript)
+        model_match = await self._route_with_model(transcript)
+        match = choose_route(model_match, rule_match)
         reply_text, actions = await self._execute_intent(match.intent, transcript, match)
+        logger.info(
+            "intent_route source=%s final=%s model=%s rule=%s session_id=%s input=%r output=%r",
+            route_source(model_match, rule_match),
+            match.intent,
+            model_match.intent if model_match else None,
+            rule_match.intent,
+            session_id,
+            transcript,
+            reply_text,
+        )
         audio_url, error = await self._speak(reply_text)
         return AssistantResponse(
             session_id=session_id,
@@ -49,7 +71,10 @@ class AssistantService:
 
     async def _execute_intent(self, intent: str, transcript: str, match) -> tuple[str, list[Action]]:
         if intent == "play_radio":
-            preset = self.repo.find_radio_preset(transcript) or self.repo.default_radio_preset()
+            preset = None
+            if match.radio_station:
+                preset = self.repo.get_radio_preset(match.radio_station)
+            preset = preset or self.repo.find_radio_preset(transcript) or self.repo.default_radio_preset()
             if not preset:
                 return "Ich kenne noch keinen Radiosender.", [Action(type="show_message", level="warning", message="No radio presets configured.")]
             return f"Ich spiele {preset.name}.", [Action(type="play_audio_stream", label=preset.name, url=preset.stream_url)]
@@ -116,6 +141,14 @@ class AssistantService:
 
         return "Ich habe dich nicht verstanden.", [Action(type="show_message", level="info", message="Ich habe dich nicht verstanden.")]
 
+    async def _route_with_model(self, transcript: str) -> IntentMatch | None:
+        if not self.model_router:
+            return None
+        try:
+            return await asyncio.to_thread(self.model_router.route, transcript)
+        except Exception:
+            return None
+
     async def _motivation(self, model: str, language: str) -> str:
         try:
             answer = await self.llm.chat("Gib mir einen kurzen motivierenden Satz fuer den Morgen.", model, language)
@@ -132,3 +165,23 @@ class AssistantService:
             return None, AssistantError(code="tts_no_audio", message="Piper TTS returned no audio URL.")
         except Exception:
             return None, AssistantError(code="tts_unavailable", message="Piper TTS is unavailable; returning text-only response.")
+
+
+def choose_route(model_match: IntentMatch | None, rule_match: IntentMatch) -> IntentMatch:
+    if model_match is None:
+        return rule_match
+    if model_match.intent == "free_question":
+        return rule_match if is_local_intent(rule_match.intent) else model_match
+    return model_match
+
+
+def route_source(model_match: IntentMatch | None, rule_match: IntentMatch) -> str:
+    if model_match is None:
+        return "rules_fallback"
+    if model_match.intent == "free_question":
+        return "rules_after_lora_forward_to_llm" if is_local_intent(rule_match.intent) else "lora_forward_to_llm"
+    return "lora"
+
+
+def is_local_intent(intent: str) -> bool:
+    return intent not in {"free_question", "unknown"}

@@ -35,6 +35,7 @@ services:
       TTS_BASE_URL: ${TTS_BASE_URL:-http://tts:8000}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+      FUNCTIONGEMMA_ROUTER_MODEL_PATH: ${FUNCTIONGEMMA_ROUTER_MODEL_PATH:-/models/marvin-router-functiongemma-lora}
       MARVIN_LANGUAGE: ${MARVIN_LANGUAGE:-de}
       TTS_VOICE: ${PIPER_VOICE:-de_DE-thorsten-low}
       SERVICE_TIMEOUT_SECONDS: ${SERVICE_TIMEOUT_SECONDS:-30}
@@ -43,6 +44,7 @@ services:
     volumes:
       - marvin-sqlite:/data
       - marvin-audio:/audio
+      - ./training/functiongemma/marvin-router-functiongemma-lora:/models/marvin-router-functiongemma-lora:ro
     depends_on:
       stt:
         condition: service_healthy
@@ -65,14 +67,16 @@ services:
     build:
       context: ./docker/stt
     environment:
-      WHISPER_MODEL: ${WHISPER_MODEL:-small}
+      WHISPER_MODEL: ${WHISPER_MODEL:-medium}
       WHISPER_DEVICE: ${WHISPER_DEVICE:-cpu}
       WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}
       DEFAULT_LANGUAGE: ${MARVIN_LANGUAGE:-de}
+      STT_DEBUG_AUDIO_DIR: ${STT_DEBUG_AUDIO_DIR:-/debug-audio}
     ports:
       - "${STT_PORT:-8001}:8000"
     volumes:
       - stt-cache:/root/.cache
+      - ./debug/stt:/debug-audio
     healthcheck:
       test:
         [

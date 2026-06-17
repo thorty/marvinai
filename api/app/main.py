@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
@@ -8,6 +9,7 @@ from fastapi.responses import FileResponse
 
 from .clients import OllamaClient, STTClient, STTTranscriptionError, TTSClient
 from .config import Settings
+from .model_router import FunctionGemmaRouter
 from .orchestrator import AssistantService
 from .repository import Repository
 from .schemas import (
@@ -29,6 +31,8 @@ from .schemas import (
     TimerPatch,
 )
 
+logger = logging.getLogger("uvicorn.error")
+
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     app_settings = settings or Settings.from_env()
@@ -36,7 +40,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     stt = STTClient(app_settings)
     tts = TTSClient(app_settings)
     llm = OllamaClient(app_settings)
-    assistant = AssistantService(repo, tts, llm)
+    model_router = FunctionGemmaRouter(app_settings)
+    assistant = AssistantService(repo, tts, llm, model_router)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -58,6 +63,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.stt = stt
     app.state.tts = tts
     app.state.llm = llm
+    app.state.model_router = model_router
     app.state.assistant = assistant
 
     @app.get("/health", response_model=HealthResponse)
@@ -83,6 +89,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         audio_bytes = await audio.read()
         try:
             transcript = await stt.transcribe(audio_bytes, audio.filename or "audio.webm", audio.content_type or "audio/webm", language)
+            logger.info("voice_transcript session_id=%s language=%s transcript=%r", session_id, language, transcript)
         except STTTranscriptionError as error:
             response = await assistant.handle_text("Ich konnte die Aufnahme nicht auswerten. Bitte halte die Taste gedrueckt, waehrend du sprichst.", session_id)
             response.intent = "unknown"

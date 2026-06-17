@@ -60,6 +60,11 @@ Compose smoke check:
 ```sh
 docker compose up --build
 ```
+parial build:
+
+```sh
+docker compose up --build api
+```
 
 Required compose behavior:
 
@@ -109,6 +114,27 @@ docker compose logs -f web
 docker compose logs -f stt
 docker compose logs -f tts
 docker compose logs -f ollama
+```
+
+## STT Debug Audio
+
+The STT service stores each transcription request under `debug/stt/` by default:
+
+- `*_raw.webm`: browser upload before ffmpeg normalization
+- `*_normalized.wav`: 16 kHz mono audio passed to Whisper
+- `*_transcript.json`: Whisper model, language, transcript, and segments
+
+This is useful for comparing what was spoken with what Whisper actually received:
+
+```sh
+open debug/stt
+```
+
+Try Whisper model variants without editing Compose:
+
+```sh
+WHISPER_MODEL=medium WHISPER_COMPUTE_TYPE=int8 docker compose up --build stt
+WHISPER_MODEL=large-v3-turbo WHISPER_COMPUTE_TYPE=int8 docker compose up --build stt
 ```
 
 ## Local Data

@@ -12,6 +12,7 @@ dist/
 .env
 *.db
 audio/
+debug/
 
 # Local model training artifacts
 training/functiongemma/.venv/
