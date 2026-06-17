@@ -91,7 +91,17 @@ def split_examples(function: str, examples: list[Example]) -> tuple[list[Example
     examples = dedupe(examples)
     if len(examples) < required:
         raise ValueError(f"{function} needs {required} examples, got {len(examples)}")
+    seed = SEED + sum((i + 1) * ord(ch) for i, ch in enumerate(function))
+    random.Random(seed).shuffle(examples)
     return examples[: TRAIN_COUNTS[function]], examples[TRAIN_COUNTS[function] : required]
+
+
+def is_notiere_einkauf(record: dict[str, Any]) -> bool:
+    return (
+        record["function"] == "shopping_list_add"
+        and record["input"].startswith("Notiere ")
+        and record["input"].endswith(" für den Einkauf.")
+    )
 
 
 def timer_durations() -> list[tuple[str, int]]:
@@ -547,6 +557,9 @@ def validate(records: list[dict[str, Any]], expected_counts: dict[str, int], nam
 
     if counts != expected_counts:
         raise ValueError(f"{name}: expected {expected_counts}, got {counts}")
+
+    if expected_counts.get("shopping_list_add") and not any(is_notiere_einkauf(record) for record in records):
+        raise ValueError(f"{name}: missing shopping_list_add 'Notiere ... für den Einkauf.' examples")
 
 
 def write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
