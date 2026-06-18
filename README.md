@@ -73,26 +73,26 @@ docker compose exec ollama ollama pull qwen2.5:3b
 
 If you changed `OLLAMA_MODEL` in `.env`, pull that model instead.
 
-## Production LAN Setup
+## Production LAN Setup With Nginx
 
-The default compose file stays optimized for local development on `localhost`. For Android phones or other LAN clients, use the production overlay so the browser sees Marvin through one HTTPS origin:
+The default compose file stays optimized for local development on `localhost`. For the server, use the separate production compose file and put your existing host-level Nginx in front of it:
 
 ```sh
 cp .env.prod.example .env.prod
-docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
 ```
 
-Open the app at `https://marvin.local`. Make sure `marvin.local` resolves to your server, for example `192.168.178.130`, through your router, local DNS, or the server hostname. Do not open the app by phone through `localhost`; on the phone that points back to the phone itself.
+Open the app at the HTTPS hostname configured in `.env.prod`, for example `https://marvin.local`. Make sure that hostname resolves to your server, for example `192.168.178.130`, through your router, local DNS, or the server hostname. Do not open the app by phone through `localhost`; on the phone that points back to the phone itself.
 
-The production overlay publishes only Caddy on ports `80` and `443`. Web, API, STT, TTS, and Ollama stay internal to Docker, and the frontend uses `VITE_API_BASE_URL=/api` through the same HTTPS origin.
+The production compose file publishes only Web and API on host loopback:
 
-Caddy uses a local CA by default. Android must trust that CA before microphone access works cleanly over HTTPS. After the production stack has started, export the local root certificate and install it on the Android device:
+- Web: `127.0.0.1:15173`
+- API: `127.0.0.1:18080`
+- STT, TTS, and Ollama: Docker-internal only
 
-```sh
-docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml cp caddy:/data/caddy/pki/authorities/local/root.crt ./marvin-local-root.crt
-```
+Use [docs/nginx-marvin.local.conf.example](docs/nginx-marvin.local.conf.example) as the Nginx starting point. It proxies `/` to the Web container and `/api/*` to the API, while allowing only your LAN CIDR.
 
-If you later use a real domain with a publicly trusted certificate, this Android certificate step is no longer needed.
+For Android microphone access, the hostname must be a trusted HTTPS origin. The least-friction option is a real subdomain covered by your existing certificate, resolved only inside your LAN. If you use `marvin.local` with a local/self-signed certificate, Android must trust that certificate or CA manually.
 
 ## Integration Checks
 
@@ -159,7 +159,7 @@ The host browser calls the backend through `VITE_API_BASE_URL=http://localhost:1
 
 The public web-to-backend API contract is documented for humans in `docs/interfaces.md` and for tooling in `docs/openapi.yaml`.
 
-For production/LAN mode use `https://marvin.local`; API calls go through the same origin under `/api`.
+For production/LAN mode use the HTTPS hostname from `.env.prod`; API calls go through the same origin under `/api`.
 
 ## Logs
 

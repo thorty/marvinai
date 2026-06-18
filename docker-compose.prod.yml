@@ -1,42 +1,136 @@
+name: marvin-prod
+
 services:
   web:
+    build:
+      context: ./web
+      dockerfile: ../docker/web.Dockerfile
     environment:
       VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
-    ports: !reset []
-
-  api:
-    environment:
-      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://marvin.local}
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://marvin.local}
-    ports: !reset []
-
-  stt:
-    ports: !reset []
-
-  tts:
-    ports: !reset []
-
-  ollama:
-    ports: !reset []
-
-  caddy:
-    image: caddy:2-alpine
-    restart: unless-stopped
-    environment:
-      PUBLIC_HOST: ${PUBLIC_HOST:-marvin.local}
     ports:
-      - "${HTTP_PORT:-80}:80"
-      - "${HTTPS_PORT:-443}:443"
-    volumes:
-      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy-data:/data
-      - caddy-config:/config
+      - "${WEB_BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-15173}:5173"
     depends_on:
-      web:
-        condition: service_healthy
       api:
         condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "node -e \"fetch('http://localhost:5173/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\"",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  api:
+    build:
+      context: ./api
+      dockerfile: ../docker/api.Dockerfile
+    environment:
+      MARVIN_DB_PATH: ${MARVIN_DB_PATH:-/data/marvin.db}
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////data/marvin.db}
+      AUDIO_OUTPUT_DIR: ${AUDIO_OUTPUT_DIR:-/audio}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://marvin.local}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://marvin.local}
+      STT_BASE_URL: ${STT_BASE_URL:-http://stt:8000}
+      TTS_BASE_URL: ${TTS_BASE_URL:-http://tts:8000}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+      FUNCTIONGEMMA_ROUTER_MODEL_PATH: ${FUNCTIONGEMMA_ROUTER_MODEL_PATH:-/models/marvin-router-functiongemma-lora}
+      MARVIN_LANGUAGE: ${MARVIN_LANGUAGE:-de}
+      TTS_VOICE: ${PIPER_VOICE:-de_DE-thorsten-low}
+      SERVICE_TIMEOUT_SECONDS: ${SERVICE_TIMEOUT_SECONDS:-30}
+    ports:
+      - "${API_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-18080}:8000"
+    volumes:
+      - marvin-sqlite:/data
+      - marvin-audio:/audio
+      - ./training/functiongemma/marvin-router-functiongemma-lora:/models/marvin-router-functiongemma-lora:ro
+    depends_on:
+      stt:
+        condition: service_healthy
+      tts:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)\"",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  stt:
+    build:
+      context: ./docker/stt
+    environment:
+      WHISPER_MODEL: ${WHISPER_MODEL:-small}
+      WHISPER_DEVICE: ${WHISPER_DEVICE:-cpu}
+      WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}
+      WHISPER_BEAM_SIZE: ${WHISPER_BEAM_SIZE:-1}
+      WHISPER_VAD_FILTER: ${WHISPER_VAD_FILTER:-true}
+      WHISPER_EMPTY_RETRY_WITHOUT_VAD: ${WHISPER_EMPTY_RETRY_WITHOUT_VAD:-true}
+      WHISPER_EMPTY_RETRY_MIN_SECONDS: ${WHISPER_EMPTY_RETRY_MIN_SECONDS:-0.8}
+      WHISPER_CONDITION_ON_PREVIOUS_TEXT: ${WHISPER_CONDITION_ON_PREVIOUS_TEXT:-false}
+      WHISPER_INITIAL_PROMPT: ${WHISPER_INITIAL_PROMPT:-}
+      DEFAULT_LANGUAGE: ${MARVIN_LANGUAGE:-de}
+      STT_DEBUG_AUDIO_DIR: ${STT_DEBUG_AUDIO_DIR:-/debug-audio}
+    volumes:
+      - stt-cache:/root/.cache
+      - ./debug/stt:/debug-audio
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)\"",
+        ]
+      interval: 20s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  tts:
+    build:
+      context: ./docker/tts
+    environment:
+      PIPER_VOICE: ${PIPER_VOICE:-de_DE-thorsten-low}
+      PIPER_VOICE_DIR: ${PIPER_VOICE_DIR:-/models}
+      PIPER_VOICE_URL: ${PIPER_VOICE_URL:-https://huggingface.co/rhasspy/piper-voices/resolve/main/de/de_DE/thorsten/low/de_DE-thorsten-low.onnx}
+      PIPER_VOICE_CONFIG_URL: ${PIPER_VOICE_CONFIG_URL:-https://huggingface.co/rhasspy/piper-voices/resolve/main/de/de_DE/thorsten/low/de_DE-thorsten-low.onnx.json}
+    volumes:
+      - piper-voices:/models
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)\"",
+        ]
+      interval: 20s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  ollama:
+    image: ollama/ollama:latest
+    environment:
+      OLLAMA_HOST: 0.0.0.0:11434
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 20s
+      timeout: 10s
+      retries: 20
+      start_period: 20s
 
 volumes:
-  caddy-data:
-  caddy-config:
+  marvin-sqlite:
+  marvin-audio:
+  stt-cache:
+  piper-voices:
+  ollama-models:

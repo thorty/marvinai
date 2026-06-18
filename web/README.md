@@ -26,7 +26,7 @@ VITE_API_BASE_URL=http://localhost:18080
 
 If the backend is not running, Marvin switches to mock mode: the shell remains usable, panels show sample state, typed and voice requests report a graceful unavailable message, and local timer buttons still update the visible timer panel.
 
-For the production LAN overlay, the frontend uses a relative API base:
+For the production LAN setup, the frontend uses a relative API base:
 
 ```text
 VITE_API_BASE_URL=/api

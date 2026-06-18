@@ -31,7 +31,7 @@ function createMessageId(): string {
 
 function microphoneUnavailableReason(): string | null {
   if (!window.isSecureContext) {
-    return "Microphone access needs HTTPS or localhost. Open Marvin through https://marvin.local.";
+    return "Microphone access needs HTTPS or localhost. Open Marvin through its HTTPS address.";
   }
   if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
     return "Microphone capture is not available in this browser.";
@@ -44,7 +44,7 @@ function microphoneUnavailableReason(): string | null {
 
 function microphoneErrorText(error: unknown): string {
   if (!window.isSecureContext) {
-    return "Microphone access needs HTTPS or localhost. Open Marvin through https://marvin.local.";
+    return "Microphone access needs HTTPS or localhost. Open Marvin through its HTTPS address.";
   }
   if (error instanceof DOMException) {
     if (error.name === "NotAllowedError") {

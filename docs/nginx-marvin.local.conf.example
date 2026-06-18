@@ -1,0 +1,70 @@
+# Example Nginx vhost for Marvin behind an existing host-level Nginx.
+#
+# Goal:
+# - Marvin is reachable only in the local network.
+# - Android still sees a trusted HTTPS origin for microphone access.
+# - Docker publishes Web/API only on 127.0.0.1; STT/TTS/Ollama are not published.
+#
+# Recommended hostname:
+# - Prefer a real subdomain covered by your existing certificate, for example
+#   marvin.example.com, but resolve it only in your LAN to 192.168.178.130.
+# - If you use marvin.local with a local/self-signed certificate, Android must
+#   trust that certificate/CA manually.
+
+map $http_upgrade $marvin_connection_upgrade {
+    default upgrade;
+    "" close;
+}
+
+server {
+    listen 80;
+    server_name marvin.local;
+
+    allow 192.168.178.0/24;
+    allow 127.0.0.1;
+    deny all;
+
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name marvin.local;
+
+    # Replace these paths with your existing trusted certificate.
+    ssl_certificate /etc/letsencrypt/live/marvin.local/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/marvin.local/privkey.pem;
+
+    # Keep Marvin local even if this Nginx also serves internet-facing apps.
+    allow 192.168.178.0/24;
+    allow 127.0.0.1;
+    deny all;
+
+    client_max_body_size 50m;
+
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_read_timeout 120s;
+    proxy_send_timeout 120s;
+
+    location = /api/health {
+        proxy_pass http://127.0.0.1:18080/health;
+    }
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:18080;
+    }
+
+    location /health {
+        proxy_pass http://127.0.0.1:18080;
+    }
+
+    location / {
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $marvin_connection_upgrade;
+        proxy_pass http://127.0.0.1:15173;
+    }
+}
