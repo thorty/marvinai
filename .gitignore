@@ -15,10 +15,6 @@ audio/
 debug/
 
 # Local model training artifacts
-training/functiongemma/.venv/
-training/functiongemma/outputs/
-training/functiongemma/litertlm/
-marvin-router-functiongemma*
 .ipynb_checkpoints/
 
 # OS/editor noise
