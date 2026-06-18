@@ -73,6 +73,27 @@ docker compose exec ollama ollama pull qwen2.5:3b
 
 If you changed `OLLAMA_MODEL` in `.env`, pull that model instead.
 
+## Production LAN Setup
+
+The default compose file stays optimized for local development on `localhost`. For Android phones or other LAN clients, use the production overlay so the browser sees Marvin through one HTTPS origin:
+
+```sh
+cp .env.prod.example .env.prod
+docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+```
+
+Open the app at `https://marvin.local`. Make sure `marvin.local` resolves to your server, for example `192.168.178.130`, through your router, local DNS, or the server hostname. Do not open the app by phone through `localhost`; on the phone that points back to the phone itself.
+
+The production overlay publishes only Caddy on ports `80` and `443`. Web, API, STT, TTS, and Ollama stay internal to Docker, and the frontend uses `VITE_API_BASE_URL=/api` through the same HTTPS origin.
+
+Caddy uses a local CA by default. Android must trust that CA before microphone access works cleanly over HTTPS. After the production stack has started, export the local root certificate and install it on the Android device:
+
+```sh
+docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml cp caddy:/data/caddy/pki/authorities/local/root.crt ./marvin-local-root.crt
+```
+
+If you later use a real domain with a publicly trusted certificate, this Android certificate step is no longer needed.
+
 ## Integration Checks
 
 Before merging the combined frontend, backend, and DevOps workstreams, run through `docs/integration-checklist.md`.
@@ -137,6 +158,8 @@ The host browser calls the backend through `VITE_API_BASE_URL=http://localhost:1
 - `http://ollama:11434`
 
 The public web-to-backend API contract is documented for humans in `docs/interfaces.md` and for tooling in `docs/openapi.yaml`.
+
+For production/LAN mode use `https://marvin.local`; API calls go through the same origin under `/api`.
 
 ## Logs
 

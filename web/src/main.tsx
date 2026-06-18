@@ -25,6 +25,52 @@ const MICROPHONE_CONSTRAINTS: MediaTrackConstraints = {
   autoGainControl: false,
 };
 
+function createMessageId(): string {
+  return globalThis.crypto?.randomUUID?.() ?? `message_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+}
+
+function microphoneUnavailableReason(): string | null {
+  if (!window.isSecureContext) {
+    return "Microphone access needs HTTPS or localhost. Open Marvin through https://marvin.local.";
+  }
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
+    return "Microphone capture is not available in this browser.";
+  }
+  if (typeof MediaRecorder === "undefined") {
+    return "MediaRecorder is not available in this browser.";
+  }
+  return null;
+}
+
+function microphoneErrorText(error: unknown): string {
+  if (!window.isSecureContext) {
+    return "Microphone access needs HTTPS or localhost. Open Marvin through https://marvin.local.";
+  }
+  if (error instanceof DOMException) {
+    if (error.name === "NotAllowedError") {
+      return "Microphone permission was denied. Allow microphone access and try again.";
+    }
+    if (error.name === "NotFoundError") {
+      return "No microphone was found for voice recording.";
+    }
+    if (error.name === "SecurityError") {
+      return "Microphone access is blocked by the browser security context.";
+    }
+  }
+  return "The microphone could not be started. Please try again.";
+}
+
+async function openMicrophoneStream(): Promise<MediaStream> {
+  try {
+    return await navigator.mediaDevices.getUserMedia({ audio: MICROPHONE_CONSTRAINTS });
+  } catch (error) {
+    if (error instanceof DOMException && (error.name === "NotAllowedError" || error.name === "SecurityError")) {
+      throw error;
+    }
+    return navigator.mediaDevices.getUserMedia({ audio: true });
+  }
+}
+
 function getSupportedRecordingMimeType(): string | undefined {
   const mimeTypes = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"];
   return mimeTypes.find((mimeType) => MediaRecorder.isTypeSupported(mimeType));
@@ -110,7 +156,8 @@ function App() {
   const [isMockMode, setIsMockMode] = useState(true);
   const [highlightList, setHighlightList] = useState(false);
   const [pendingReplyUrl, setPendingReplyUrl] = useState<string | null>(null);
-  const [micSupported] = useState(() => typeof MediaRecorder !== "undefined");
+  const micUnavailableReason = microphoneUnavailableReason();
+  const micSupported = micUnavailableReason === null;
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -144,7 +191,7 @@ function App() {
   );
 
   const addMessage = useCallback((level: UiMessage["level"], text: string) => {
-    setMessages((current) => [{ id: crypto.randomUUID(), level, text }, ...current].slice(0, 3));
+    setMessages((current) => [{ id: createMessageId(), level, text }, ...current].slice(0, 3));
   }, []);
 
   const unlockReplyAudio = useCallback(async () => {
@@ -371,7 +418,10 @@ function App() {
 
   const startRecording = useCallback(async () => {
     if (!micSupported) {
-      addMessage("error", "MediaRecorder is not available in this browser.");
+      setVoiceState("error");
+      setLastReply(micUnavailableReason ?? "Microphone capture is not available in this browser.");
+      addMessage("error", micUnavailableReason ?? "Microphone capture is not available in this browser.");
+      window.setTimeout(() => setVoiceState("idle"), 2400);
       return;
     }
     if (isStartingRecordingRef.current || recorderRef.current?.state === "recording") {
@@ -381,7 +431,7 @@ function App() {
     stopRequestedRef.current = false;
     try {
       await unlockReplyAudio();
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: MICROPHONE_CONSTRAINTS });
+      const stream = await openMicrophoneStream();
       chunksRef.current = [];
       const mimeType = getSupportedRecordingMimeType();
       const recorderOptions = mimeType ? { mimeType } : undefined;
@@ -426,12 +476,14 @@ function App() {
         }
         recorder.stop();
       }
-    } catch {
+    } catch (error) {
       recorderRef.current = null;
       isStartingRecordingRef.current = false;
       stopRequestedRef.current = false;
       setVoiceState("error");
-      addMessage("error", "Microphone permission is required for voice recording.");
+      const message = microphoneErrorText(error);
+      setLastReply(message);
+      addMessage("error", message);
       window.setTimeout(() => setVoiceState("idle"), 1800);
     }
   }, [addMessage, handleAssistantResponse, micSupported, settings.language, unlockReplyAudio]);
@@ -684,7 +736,7 @@ function App() {
       </section>
 
       <footer className="bottom-status">
-        <span>{micSupported ? "TAP THE ORB TO SPEAK" : "MICROPHONE API UNAVAILABLE"}</span>
+        <span>{micSupported ? "TAP THE ORB TO SPEAK" : "MICROPHONE NEEDS HTTPS OR LOCALHOST"}</span>
         <span className={isMockMode ? "mock" : "online"}>
           {statusText}
           {isMockMode ? " - MOCK" : ""}

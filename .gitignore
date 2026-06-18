@@ -10,6 +10,7 @@ dist/
 
 # Local runtime data
 .env
+.env.prod
 *.db
 audio/
 debug/
