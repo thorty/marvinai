@@ -21,7 +21,7 @@ npm run build
 ## Environment
 
 ```text
-VITE_API_BASE_URL=http://localhost:8000
+VITE_API_BASE_URL=http://localhost:18080
 ```
 
 If the backend is not running, Marvin switches to mock mode: the shell remains usable, panels show sample state, typed and voice requests report a graceful unavailable message, and local timer buttons still update the visible timer panel.

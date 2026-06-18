@@ -58,7 +58,7 @@ Non-responsibilities:
 Base URL from frontend in local development:
 
 ```text
-http://localhost:8000
+http://localhost:18080
 ```
 
 Docker-internal service URL from frontend container if needed:
@@ -486,7 +486,7 @@ CORS_ORIGINS=http://localhost:5173,http://localhost:3000
 ### Frontend
 
 ```text
-VITE_API_BASE_URL=http://localhost:8000
+VITE_API_BASE_URL=http://localhost:18080
 ```
 
 If Next.js is used instead of Vite, use the equivalent public runtime variable, but keep the value and behavior the same.

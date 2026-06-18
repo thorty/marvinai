@@ -4,7 +4,7 @@ info:
   version: 0.1.0
   description: Public API contract between the Marvin web frontend and FastAPI backend.
 servers:
-  - url: http://localhost:8000
+  - url: http://localhost:18080
 paths:
   /health:
     get:

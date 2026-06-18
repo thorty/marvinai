@@ -123,14 +123,14 @@ End-to-end scenarios to verify in the browser:
 ## Service URLs
 
 - Web app: http://localhost:5173
-- Backend API: http://localhost:8000
-- Backend health: http://localhost:8000/health
-- Backend dependency status: http://localhost:8000/api/status
+- Backend API: http://localhost:18080
+- Backend health: http://localhost:18080/health
+- Backend dependency status: http://localhost:18080/api/status
 - STT debug endpoint: http://localhost:8001/health
 - TTS debug endpoint: http://localhost:8002/health
 - Ollama API: http://localhost:11434
 
-The host browser calls the backend through `VITE_API_BASE_URL=http://localhost:8000`. Inside Docker, the backend calls dependencies by service name:
+The host browser calls the backend through `VITE_API_BASE_URL=http://localhost:18080`. Inside Docker, the backend calls dependencies by service name:
 
 - `http://stt:8000`
 - `http://tts:8000`

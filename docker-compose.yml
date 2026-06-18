@@ -4,7 +4,7 @@ services:
       context: ./web
       dockerfile: ../docker/web.Dockerfile
     environment:
-      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:18080}
     ports:
       - "${WEB_PORT:-5173}:5173"
     depends_on:
@@ -29,7 +29,7 @@ services:
       MARVIN_DB_PATH: ${MARVIN_DB_PATH:-/data/marvin.db}
       DATABASE_URL: ${DATABASE_URL:-sqlite:////data/marvin.db}
       AUDIO_OUTPUT_DIR: ${AUDIO_OUTPUT_DIR:-/audio}
-      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:18080}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
       STT_BASE_URL: ${STT_BASE_URL:-http://stt:8000}
       TTS_BASE_URL: ${TTS_BASE_URL:-http://tts:8000}
@@ -40,7 +40,7 @@ services:
       TTS_VOICE: ${PIPER_VOICE:-de_DE-thorsten-low}
       SERVICE_TIMEOUT_SECONDS: ${SERVICE_TIMEOUT_SECONDS:-30}
     ports:
-      - "${API_PORT:-8000}:8000"
+      - "${API_PORT:-18080}:8000"
     volumes:
       - marvin-sqlite:/data
       - marvin-audio:/audio
