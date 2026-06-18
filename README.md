@@ -2,6 +2,46 @@
 
 Marvin is a local-first, voice-first assistant MVP. The root Docker Compose setup runs the full local stack: web UI, FastAPI backend, STT, Piper TTS, and Ollama.
 
+## Architecture
+
+```mermaid
+flowchart LR
+  user["User"] --> web["Web UI<br/>Vite + React"]
+
+  web -->|typed command<br/>POST /api/text| api["FastAPI backend<br/>AssistantService"]
+  web -->|voice recording<br/>POST /api/voice| api
+  web <-->|radio stream playback<br/>UI actions| radio["Internet radio streams"]
+  web -->|GET /api/audio/*.wav| api
+
+  api -->|audio bytes| stt["STT service<br/>faster-whisper + ffmpeg"]
+  stt -->|transcript| api
+  stt -.->|raw WebM, normalized WAV,<br/>transcript JSON| debug["debug/stt/"]
+
+  api --> router["Intent routing"]
+  router --> lora["FunctionGemma LoRA<br/>primary router"]
+  lora -->|local intent| exec["Intent execution"]
+  lora -->|forward_to_llm, invalid,<br/>or unavailable| rules["Deterministic rules<br/>fallback router"]
+  rules --> exec
+  rules -->|free question| ollama["Ollama<br/>local LLM"]
+  ollama --> api
+
+  exec --> db["SQLite<br/>timers, shopping list,<br/>radio presets, settings"]
+  exec --> tts["Piper TTS"]
+  tts -->|generated WAV| audio["marvin-audio volume"]
+  audio --> api
+
+  api -->|AssistantResponse<br/>reply_text, audio URL, actions| web
+  db --> api
+```
+
+Runtime flow:
+
+- Voice input is explicit click-to-record/click-to-stop in the browser. There is no always-on microphone or LiveKit session in the current stack.
+- `/api/voice` transcribes audio first. STT failures return `intent="unknown"` directly and are not routed through FunctionGemma, rules, or Ollama.
+- FunctionGemma LoRA is the first intent router when available. If it returns `forward_to_llm`, fails, or emits invalid output, deterministic rules get a rescue pass.
+- Local intents update SQLite and return frontend actions such as `set_timer`, `play_audio_stream`, or `show_shopping_list`.
+- Piper TTS generates a WAV file served by the API through `/api/audio/{file_name}`.
+
 ## Prerequisites
 
 - Docker Desktop or Docker Engine with Docker Compose v2.
