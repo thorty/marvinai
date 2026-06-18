@@ -18,6 +18,12 @@ import "./styles.css";
 const SESSION_ID = "local";
 const SILENT_AUDIO_URL =
   "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQAAAAA=";
+const MICROPHONE_CONSTRAINTS: MediaTrackConstraints = {
+  channelCount: 1,
+  echoCancellation: false,
+  noiseSuppression: false,
+  autoGainControl: false,
+};
 
 function getSupportedRecordingMimeType(): string | undefined {
   const mimeTypes = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"];
@@ -32,6 +38,19 @@ function recordingFileName(mimeType: string): string {
     return "marvin-command.m4a";
   }
   return "marvin-command.webm";
+}
+
+function voiceErrorText(error: AssistantResponse["error"]): string {
+  if (!error) {
+    return "Die Spracheingabe konnte nicht ausgewertet werden.";
+  }
+  const messages: Record<string, string> = {
+    audio_too_short: "Die Aufnahme war zu kurz.",
+    invalid_audio: "Die Aufnahme konnte nicht gelesen werden.",
+    stt_empty_transcript: "STT hat keinen Text erkannt.",
+    stt_unavailable: "STT ist gerade nicht erreichbar.",
+  };
+  return messages[error.code] ?? error.message;
 }
 
 function formatTime(date: Date): string {
@@ -95,6 +114,8 @@ function App() {
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const isStartingRecordingRef = useRef(false);
+  const stopRequestedRef = useRef(false);
   const replyAudioRef = useRef<HTMLAudioElement | null>(null);
   const radioAudioRef = useRef<HTMLAudioElement | null>(null);
   const lastRadioUrlRef = useRef("");
@@ -113,6 +134,14 @@ function App() {
   );
 
   const incompleteItems = useMemo(() => shoppingList.filter((item) => !item.done), [shoppingList]);
+  const visibleShoppingItems = useMemo(
+    () =>
+      shoppingList
+        .filter((item) => !item.done)
+        .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+        .slice(0, 8),
+    [shoppingList],
+  );
 
   const addMessage = useCallback((level: UiMessage["level"], text: string) => {
     setMessages((current) => [{ id: crypto.randomUUID(), level, text }, ...current].slice(0, 3));
@@ -297,10 +326,11 @@ function App() {
 
   const handleAssistantResponse = useCallback(
     async (response: AssistantResponse) => {
-      setLastTranscript(response.transcript);
+      const transcript = response.transcript.trim();
+      setLastTranscript(transcript || (response.error ? voiceErrorText(response.error) : ""));
       setLastReply(response.reply_text);
       if (response.error) {
-        addMessage("warning", response.error.message);
+        addMessage("warning", voiceErrorText(response.error));
       }
       if (
         response.intent === "shopping_list_add" ||
@@ -344,12 +374,14 @@ function App() {
       addMessage("error", "MediaRecorder is not available in this browser.");
       return;
     }
-    if (voiceState === "recording") {
+    if (isStartingRecordingRef.current || recorderRef.current?.state === "recording") {
       return;
     }
+    isStartingRecordingRef.current = true;
+    stopRequestedRef.current = false;
     try {
       await unlockReplyAudio();
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: MICROPHONE_CONSTRAINTS });
       chunksRef.current = [];
       const mimeType = getSupportedRecordingMimeType();
       const recorderOptions = mimeType ? { mimeType } : undefined;
@@ -361,16 +393,18 @@ function App() {
         }
       };
       recorder.onstop = async () => {
+        recorderRef.current = null;
+        isStartingRecordingRef.current = false;
+        stopRequestedRef.current = false;
         stream.getTracks().forEach((track) => track.stop());
         const audioType = recorder.mimeType || mimeType || "audio/webm";
         const audio = new Blob(chunksRef.current, { type: audioType });
-        setVoiceState("processing");
-        if (audio.size < 1024) {
-          setVoiceState("error");
-          addMessage("warning", "The recording was too short. Hold the button while speaking.");
-          window.setTimeout(() => setVoiceState("idle"), 1800);
+        if (audio.size === 0) {
+          setVoiceState("idle");
+          addMessage("warning", "The microphone did not provide audio. Please try again.");
           return;
         }
+        setVoiceState("processing");
         try {
           const response = await api.sendVoice(audio, SESSION_ID, settings.language || "de", recordingFileName(audioType));
           await handleAssistantResponse(response);
@@ -383,18 +417,47 @@ function App() {
       };
       recorder.start(250);
       setVoiceState("recording");
+      isStartingRecordingRef.current = false;
+      if (stopRequestedRef.current && recorder.state === "recording") {
+        try {
+          recorder.requestData();
+        } catch {
+          // Some browsers only allow requestData after the first internal recorder tick.
+        }
+        recorder.stop();
+      }
     } catch {
+      recorderRef.current = null;
+      isStartingRecordingRef.current = false;
+      stopRequestedRef.current = false;
       setVoiceState("error");
-      addMessage("error", "Microphone permission is required for push-to-talk.");
+      addMessage("error", "Microphone permission is required for voice recording.");
       window.setTimeout(() => setVoiceState("idle"), 1800);
     }
-  }, [addMessage, handleAssistantResponse, micSupported, settings.language, unlockReplyAudio, voiceState]);
+  }, [addMessage, handleAssistantResponse, micSupported, settings.language, unlockReplyAudio]);
 
   const stopRecording = useCallback(() => {
+    stopRequestedRef.current = true;
     if (recorderRef.current?.state === "recording") {
+      try {
+        recorderRef.current.requestData();
+      } catch {
+        // Best-effort flush before stop; onstop still receives final data in most browsers.
+      }
       recorderRef.current.stop();
     }
   }, []);
+
+  const toggleRecording = useCallback(async () => {
+    if (recorderRef.current?.state === "recording" || isStartingRecordingRef.current) {
+      stopRecording();
+      return;
+    }
+    if (voiceState === "processing" || voiceState === "speaking") {
+      return;
+    }
+    await startRecording();
+  }, [startRecording, stopRecording, voiceState]);
 
   const toggleRadio = useCallback(() => {
     if (radioPlaying) {
@@ -519,18 +582,9 @@ function App() {
         <button
           className="voice-orb"
           type="button"
-          onMouseDown={startRecording}
-          onMouseUp={stopRecording}
-          onMouseLeave={stopRecording}
-          onTouchStart={(event) => {
-            event.preventDefault();
-            startRecording();
-          }}
-          onTouchEnd={(event) => {
-            event.preventDefault();
-            stopRecording();
-          }}
-          aria-label="Hold to speak to Marvin"
+          onClick={toggleRecording}
+          onContextMenu={(event) => event.preventDefault()}
+          aria-label={voiceState === "recording" ? "Stop recording and send to Marvin" : "Start recording for Marvin"}
         >
           <span className="orb-inner">
             <span className="mic-icon" />
@@ -604,7 +658,7 @@ function App() {
             <span>{incompleteItems.length} left</span>
           </div>
           <ul>
-            {shoppingList.slice(0, 4).map((item) => (
+            {visibleShoppingItems.map((item) => (
               <li key={item.id}>
                 <button
                   aria-label={`Mark ${item.text} ${item.done ? "open" : "done"}`}

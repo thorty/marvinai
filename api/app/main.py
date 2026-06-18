@@ -91,21 +91,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             transcript = await stt.transcribe(audio_bytes, audio.filename or "audio.webm", audio.content_type or "audio/webm", language)
             logger.info("voice_transcript session_id=%s language=%s transcript=%r", session_id, language, transcript)
         except STTTranscriptionError as error:
-            response = await assistant.handle_text("Ich konnte die Aufnahme nicht auswerten. Bitte halte die Taste gedrueckt, waehrend du sprichst.", session_id)
-            response.intent = "unknown"
-            response.error = AssistantError(code=error.code, message=error.message)
-            return response
-        except Exception:
-            fallback = "Ich konnte die Aufnahme gerade nicht transkribieren, weil der lokale STT-Service nicht erreichbar ist."
-            response = await assistant.handle_text(fallback, session_id)
-            response.intent = "unknown"
-            response.error = AssistantError(code="stt_unavailable", message="STT service is unavailable; returning degraded response.")
-            return response
+            logger.info("voice_stt_error session_id=%s code=%s message=%r", session_id, error.code, error.message)
+            return await voice_error_response(
+                assistant,
+                session_id,
+                code=error.code,
+                message=error.message,
+                reply_text="Ich konnte die Aufnahme nicht auswerten.",
+            )
+        except Exception as error:
+            logger.info("voice_stt_error session_id=%s code=stt_unavailable message=%r", session_id, str(error))
+            return await voice_error_response(
+                assistant,
+                session_id,
+                code="stt_unavailable",
+                message="STT service is unavailable; returning degraded response.",
+                reply_text="Ich konnte die Aufnahme gerade nicht transkribieren.",
+            )
         if not transcript:
-            response = await assistant.handle_text("Ich habe nichts verstanden.", session_id)
-            response.intent = "unknown"
-            response.error = AssistantError(code="stt_empty_transcript", message="STT returned an empty transcript.")
-            return response
+            logger.info("voice_stt_error session_id=%s code=stt_empty_transcript message=%r", session_id, "STT returned an empty transcript.")
+            return await voice_error_response(
+                assistant,
+                session_id,
+                code="stt_empty_transcript",
+                message="STT returned an empty transcript.",
+                reply_text="Ich habe nichts verstanden.",
+            )
         return await assistant.handle_text(transcript, session_id)
 
     @app.get("/api/audio/{file_name}")
@@ -177,6 +188,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 def raise_api_error(code: str, message: str, status_code: int) -> None:
     raise HTTPException(status_code=status_code, detail={"code": code, "message": message})
+
+
+async def voice_error_response(
+    assistant: AssistantService,
+    session_id: str,
+    *,
+    code: str,
+    message: str,
+    reply_text: str,
+) -> AssistantResponse:
+    audio_url, _ = await assistant._speak(reply_text)
+    return AssistantResponse(
+        session_id=session_id,
+        transcript="",
+        intent="unknown",
+        reply_text=reply_text,
+        reply_audio_url=audio_url,
+        actions=[],
+        error=AssistantError(code=code, message=message),
+    )
 
 
 app = create_app()

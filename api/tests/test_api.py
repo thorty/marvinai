@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.intent import IntentMatch
+from app.clients import STTClient, STTTranscriptionError
 from app.main import create_app
 
 
@@ -58,6 +59,115 @@ def test_health(client: TestClient) -> None:
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "service": "marvin-api"}
+
+
+@pytest.mark.parametrize(
+    ("code", "message"),
+    [
+        ("audio_too_short", "Audio recording is too short for transcription."),
+        ("invalid_audio", "Audio could not be decoded."),
+    ],
+)
+def test_voice_stt_validation_errors_return_unknown_without_routing(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    code: str,
+    message: str,
+) -> None:
+    async def fail_transcribe(self: STTClient, audio_bytes: bytes, file_name: str, content_type: str, language: str) -> str:
+        raise STTTranscriptionError(code, message)
+
+    monkeypatch.setattr(STTClient, "transcribe", fail_transcribe)
+
+    response = client.post(
+        "/api/voice",
+        files={"audio": ("short.webm", b"not-real-audio", "audio/webm")},
+        data={"session_id": "local", "language": "de"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["intent"] == "unknown"
+    assert payload["transcript"] == ""
+    assert payload["reply_text"] == "Ich konnte die Aufnahme nicht auswerten."
+    assert payload["reply_audio_url"] == "/api/audio/fake.wav"
+    assert payload["error"] == {"code": code, "message": message}
+
+
+def test_voice_stt_unavailable_returns_unknown_without_routing(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fail_transcribe(self: STTClient, audio_bytes: bytes, file_name: str, content_type: str, language: str) -> str:
+        raise RuntimeError("stt down")
+
+    monkeypatch.setattr(STTClient, "transcribe", fail_transcribe)
+
+    response = client.post(
+        "/api/voice",
+        files={"audio": ("command.webm", b"not-real-audio", "audio/webm")},
+        data={"session_id": "local", "language": "de"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["intent"] == "unknown"
+    assert payload["transcript"] == ""
+    assert payload["reply_text"] == "Ich konnte die Aufnahme gerade nicht transkribieren."
+    assert payload["error"] == {
+        "code": "stt_unavailable",
+        "message": "STT service is unavailable; returning degraded response.",
+    }
+
+
+def test_voice_empty_transcript_returns_unknown_without_routing(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def empty_transcribe(self: STTClient, audio_bytes: bytes, file_name: str, content_type: str, language: str) -> str:
+        return ""
+
+    monkeypatch.setattr(STTClient, "transcribe", empty_transcribe)
+
+    response = client.post(
+        "/api/voice",
+        files={"audio": ("command.webm", b"not-real-audio", "audio/webm")},
+        data={"session_id": "local", "language": "de"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["intent"] == "unknown"
+    assert payload["transcript"] == ""
+    assert payload["reply_text"] == "Ich habe nichts verstanden."
+    assert payload["error"] == {
+        "code": "stt_empty_transcript",
+        "message": "STT returned an empty transcript.",
+    }
+
+
+def test_voice_successful_transcript_uses_existing_pipeline(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client.post("/api/text", json={"text": "stell einen timer auf 5 minuten"})
+
+    async def transcribe(self: STTClient, audio_bytes: bytes, file_name: str, content_type: str, language: str) -> str:
+        return "Stoppe den Timer."
+
+    monkeypatch.setattr(STTClient, "transcribe", transcribe)
+
+    response = client.post(
+        "/api/voice",
+        files={"audio": ("command.webm", b"not-real-audio", "audio/webm")},
+        data={"session_id": "local", "language": "de"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["intent"] == "stop_timer"
+    assert payload["transcript"] == "Stoppe den Timer."
+    assert payload["reply_text"] == "Ich stoppe den Timer."
 
 
 def test_text_spiel_swr3_returns_play_radio(client: TestClient) -> None:

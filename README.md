@@ -137,6 +137,18 @@ WHISPER_MODEL=medium WHISPER_COMPUTE_TYPE=int8 docker compose up --build stt
 WHISPER_MODEL=large-v3-turbo WHISPER_COMPUTE_TYPE=int8 docker compose up --build stt
 ```
 
+Command-oriented STT defaults can also be tuned without editing Compose:
+
+```sh
+WHISPER_MODEL=small
+WHISPER_BEAM_SIZE=1
+WHISPER_VAD_FILTER=true
+WHISPER_EMPTY_RETRY_WITHOUT_VAD=true
+WHISPER_EMPTY_RETRY_MIN_SECONDS=0.8
+WHISPER_CONDITION_ON_PREVIOUS_TEXT=false
+WHISPER_INITIAL_PROMPT="Marvin, Timer, Einkaufsliste, SWR3, Deutschlandfunk Nova"
+```
+
 ## Local Data
 
 Compose persists data in named volumes:
